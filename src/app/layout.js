@@ -1,6 +1,18 @@
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
+import { AlertProvider } from "./scripts/Alert.context";
+import { AlertContainer } from "./components/container/Alert.container";
+import { ConfirmProvider } from "./scripts/Confirm.context";
+import { ConfirmContainer } from "./components/container/Confirm.container";
+import { TooltipProvider } from "./scripts/Tooltip.context";
+import { TooltipContainer } from "./components/container/Tooltip.container";
+import { ContentProvider } from "./scripts/Content.context";
+import { CalendarProvider } from "./scripts/Calendar.context";
+import { TimeProvider } from "./scripts/Time.context";
+import { DropdownProvider } from "./scripts/Dropdown.context";
+import { ListProvider } from "./scripts/List.context";
+
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
@@ -22,7 +34,26 @@ export default function RootLayout({ children }) {
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
-        {children}
+        <ListProvider>
+          <DropdownProvider>
+            <TimeProvider>
+              <CalendarProvider>
+                <ConfirmProvider>
+                  <AlertProvider>
+                    <ContentProvider>
+                      <TooltipProvider>
+                        <TooltipContainer />
+                        <ConfirmContainer />
+                        <AlertContainer />
+                        {children}
+                      </TooltipProvider>
+                    </ContentProvider>
+                  </AlertProvider>
+                </ConfirmProvider>
+              </CalendarProvider>
+            </TimeProvider>
+          </DropdownProvider>
+        </ListProvider>
       </body>
     </html>
   );
