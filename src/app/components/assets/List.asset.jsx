@@ -3,13 +3,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, Loader2, AlertCircle, Check } from 'lucide-react';
-import {
-  useList,
-  useFetchListOptions,
-  useSmartListPosition,
-  useListKeyboardNavigation,
-} from './List.context';
-import './List.asset.css';
 
 /**
  * Professional List Dropdown Component - Simplified & Enterprise Level
@@ -68,22 +61,42 @@ const List = forwardRef(({
   ...rest
 }, ref) => {
   const listId = useRef(`list-${Math.random().toString(36).substr(2, 9)}`).current;
-  const { setActiveList, registerList } = useList?.() || {};
   
   const [isOpen, setIsOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [fetchedOptions, setFetchedOptions] = useState([]);
   
   const triggerRef = useRef(null);
   const listRef = useRef(null);
   const optionsContainerRef = useRef(null);
   const containerRef = useRef(null);
 
-  // Fetch options from various sources
-  const { data: fetchedOptions, loading, error } = useFetchListOptions(
-    optionsProp,
-    apiUrl,
-    apiConfig
-  );
+  // Fetch options from API if provided
+  useEffect(() => {
+    if (apiUrl) {
+      setLoading(true);
+      setError(null);
+      fetch(apiUrl, {
+        method: apiConfig.method || 'GET',
+        headers: apiConfig.headers || {},
+      })
+        .then((res) => res.json())
+        .then((data) => {
+          const dataPath = apiConfig.dataPath || [];
+          const options = dataPath.length > 0
+            ? dataPath.reduce((obj, key) => obj?.[key], data)
+            : data;
+          setFetchedOptions(Array.isArray(options) ? options : []);
+          setLoading(false);
+        })
+        .catch((err) => {
+          setError(err.message || 'Failed to fetch options');
+          setLoading(false);
+        });
+    }
+  }, [apiUrl, apiConfig]);
 
   // Normalize options to consistent format
   const normalizedOptions = useMemo(() => {
@@ -101,16 +114,6 @@ const List = forwardRef(({
     return normalizedOptions.find((opt) => opt[valueKey] === value);
   }, [value, normalizedOptions, valueKey]);
 
-  // Calculate smart position
-  const position = useSmartListPosition(triggerRef, listRef, isOpen);
-
-  // Register list in context
-  useEffect(() => {
-    if (registerList) {
-      return registerList(listId, containerRef);
-    }
-  }, [listId, registerList]);
-
   // Handle opening list
   const handleOpen = useCallback(() => {
     if (disabled) return;
@@ -120,19 +123,13 @@ const List = forwardRef(({
         ? normalizedOptions.findIndex(opt => opt[valueKey] === value)
         : 0
     );
-    if (setActiveList) {
-      setActiveList(listId);
-    }
-  }, [disabled, listId, setActiveList, selectedOption, normalizedOptions, value, valueKey]);
+  }, [disabled, selectedOption, normalizedOptions, value, valueKey]);
 
   // Handle closing list
   const handleClose = useCallback(() => {
     setIsOpen(false);
     setHighlightedIndex(-1);
-    if (setActiveList) {
-      setActiveList(null);
-    }
-  }, [setActiveList]);
+  }, []);
 
   // Toggle list
   const handleToggle = useCallback(() => {
@@ -163,14 +160,39 @@ const List = forwardRef(({
   }, [highlightedIndex]);
 
   // Keyboard navigation
-  useListKeyboardNavigation({
-    isOpen,
-    options: normalizedOptions,
-    highlightedIndex,
-    setHighlightedIndex,
-    onSelect: handleSelect,
-    onClose: handleClose,
-  });
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleKeyDown = (e) => {
+      switch (e.key) {
+        case 'ArrowDown':
+          e.preventDefault();
+          setHighlightedIndex((prev) =>
+            prev < normalizedOptions.length - 1 ? prev + 1 : prev
+          );
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : 0));
+          break;
+        case 'Enter':
+          e.preventDefault();
+          if (highlightedIndex >= 0) {
+            handleSelect(normalizedOptions[highlightedIndex]);
+          }
+          break;
+        case 'Escape':
+          e.preventDefault();
+          handleClose();
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, highlightedIndex, normalizedOptions, handleSelect, handleClose]);
 
   // Expose methods via ref
   useImperativeHandle(ref, () => ({
@@ -189,13 +211,13 @@ const List = forwardRef(({
   const renderButtonValue = () => {
     if (selectedOption) {
       return (
-        <span className="list-button-text">
+        <span className="text-gray-900 dark:text-gray-100 font-medium">
           {selectedOption[labelKey]}
         </span>
       );
     }
     return (
-      <span className="list-button-placeholder">
+      <span className="text-gray-500 dark:text-gray-400">
         {placeholder}
       </span>
     );
@@ -203,17 +225,29 @@ const List = forwardRef(({
 
   const hasValue = value !== null && value !== undefined && value !== '';
 
+  const sizeClasses = {
+    small: 'px-3 py-2 text-sm',
+    medium: 'px-4 py-2.5 text-sm',
+    large: 'px-4 py-3 text-base',
+  };
+
+  const variantClasses = {
+    default: 'bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 hover:border-gray-400 dark:hover:border-gray-600',
+    outlined: 'bg-transparent border-2 border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500',
+    text: 'bg-transparent border-none hover:bg-gray-100 dark:hover:bg-gray-800',
+  };
+
   return (
     <div
       ref={containerRef}
-      className={`list-wrapper list-wrapper--${size} ${className}`}
+      className={`relative w-full ${className}`}
       {...rest}
     >
       {/* Label */}
       {label && (
-        <label className="list-label">
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
           {label}
-          {required && <span className="list-required">*</span>}
+          {required && <span className="text-red-500 dark:text-red-400 ml-1">*</span>}
         </label>
       )}
 
@@ -222,12 +256,13 @@ const List = forwardRef(({
         ref={triggerRef}
         type="button"
         className={`
-          list-button
-          list-button--${variant}
-          list-button--${size}
-          ${isOpen ? 'list-button--open' : ''}
-          ${disabled ? 'list-button--disabled' : ''}
-          ${hasValue ? 'list-button--has-value' : ''}
+          relative flex items-center justify-between w-full gap-3
+          ${sizeClasses[size]}
+          ${variantClasses[variant]}
+          rounded-lg
+          transition-all duration-200
+          ${isOpen ? 'border-blue-500 dark:border-blue-400 ring-2 ring-blue-100 dark:ring-blue-900 ring-offset-0' : ''}
+          ${disabled ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 cursor-not-allowed opacity-60 text-gray-400 dark:text-gray-600' : ''}
           ${buttonClassName}
         `}
         onClick={handleToggle}
@@ -238,16 +273,20 @@ const List = forwardRef(({
       >
         {customButton || (
           <>
-            {buttonIcon && (
-              <span className="list-button-icon">
-                {buttonIcon}
-              </span>
-            )}
-            
-            {renderButtonValue()}
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              {buttonIcon && (
+                <span className="flex-shrink-0 text-gray-600 dark:text-gray-400">
+                  {buttonIcon}
+                </span>
+              )}
+              
+              <div className="min-w-0 flex-1 text-left">
+                {renderButtonValue()}
+              </div>
+            </div>
 
             <motion.span
-              className="list-button-chevron"
+              className="flex-shrink-0 text-gray-600 dark:text-gray-400"
               animate={{ rotate: isOpen ? 180 : 0 }}
               transition={{ duration: 0.2, ease: 'easeInOut' }}
             >
@@ -262,18 +301,13 @@ const List = forwardRef(({
         {isOpen && (
           <motion.div
             ref={listRef}
-            className={`list-dropdown ${listClassName}`}
+            className={`absolute top-full left-0 right-0 mt-2 bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-lg shadow-lg overflow-hidden z-50 ${listClassName}`}
             style={{
-              position: 'absolute',
-              top: position.top,
-              left: position.left,
-              width: position.width,
-              maxHeight: position.maxHeight,
-              zIndex: 9999,
+              maxHeight: `${maxHeight}px`,
             }}
             initial={{ 
               opacity: 0, 
-              y: position.placement.includes('top') ? 10 : -10,
+              y: -10,
               scale: 0.95 
             }}
             animate={{ 
@@ -283,7 +317,7 @@ const List = forwardRef(({
             }}
             exit={{ 
               opacity: 0, 
-              y: position.placement.includes('top') ? 10 : -10,
+              y: -10,
               scale: 0.95 
             }}
             transition={{ 
@@ -294,29 +328,30 @@ const List = forwardRef(({
             {/* Options Container */}
             <div
               ref={optionsContainerRef}
-              className="list-options"
+              className="overflow-y-auto"
+              style={{ maxHeight: `${maxHeight}px` }}
               role="listbox"
               aria-label={label || 'List options'}
             >
               {/* Loading State */}
               {loading && (
-                <div className="list-state list-state--loading">
-                  <Loader2 size={18} className="list-loader" />
-                  <span>{loadingMessage}</span>
+                <div className="flex flex-col items-center justify-center py-8 text-gray-500 dark:text-gray-400">
+                  <Loader2 size={18} className="animate-spin mb-2" />
+                  <span className="text-sm">{loadingMessage}</span>
                 </div>
               )}
 
               {/* Error State */}
               {error && (
-                <div className="list-state list-state--error">
-                  <AlertCircle size={18} />
-                  <span>{error}</span>
+                <div className="flex flex-col items-center justify-center py-8 text-red-500 dark:text-red-400">
+                  <AlertCircle size={18} className="mb-2" />
+                  <span className="text-sm">{error}</span>
                 </div>
               )}
 
               {/* Empty State */}
               {!loading && !error && normalizedOptions.length === 0 && (
-                <div className="list-state list-state--empty">
+                <div className="py-8 text-center text-gray-500 dark:text-gray-400 text-sm">
                   {emptyMessage}
                 </div>
               )}
@@ -327,12 +362,12 @@ const List = forwardRef(({
                 const isHighlighted = index === highlightedIndex;
 
                 return (
-                  <motion.div
+                  <motion.button
                     key={option[valueKey]}
+                    type="button"
                     className={`
-                      list-option
-                      ${isSelected ? 'list-option--selected' : ''}
-                      ${isHighlighted ? 'list-option--highlighted' : ''}
+                      w-full flex items-center gap-3 px-4 py-3 text-left cursor-pointer transition-all duration-150 border-l-4 border-transparent
+                      ${isSelected ? 'bg-blue-50 dark:bg-blue-900 border-l-blue-500 dark:border-l-blue-400 text-blue-900 dark:text-blue-100' : isHighlighted ? 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100' : 'hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-900 dark:text-gray-100'}
                       ${optionClassName}
                     `}
                     onClick={() => handleSelect(option)}
@@ -348,25 +383,27 @@ const List = forwardRef(({
                   >
                     {/* Option Icon (if exists) */}
                     {option[iconKey] && (
-                      <span className="list-option-icon">
+                      <span className="flex-shrink-0 flex items-center justify-center text-gray-600 dark:text-gray-400">
                         {option[iconKey]}
                       </span>
                     )}
 
                     {/* Custom or Default Rendering */}
-                    {renderOption ? (
-                      renderOption(option, isSelected, isHighlighted)
-                    ) : (
-                      <span className="list-option-label">
-                        {option[labelKey]}
-                      </span>
-                    )}
+                    <div className="min-w-0 flex-1">
+                      {renderOption ? (
+                        renderOption(option, isSelected, isHighlighted)
+                      ) : (
+                        <span className="text-sm font-medium block truncate">
+                          {option[labelKey]}
+                        </span>
+                      )}
+                    </div>
 
                     {/* Check Icon for Selected */}
                     {isSelected && (
-                      <Check size={16} className="list-option-check" />
+                      <Check size={16} className="flex-shrink-0 text-blue-500 dark:text-blue-400" />
                     )}
-                  </motion.div>
+                  </motion.button>
                 );
               })}
             </div>

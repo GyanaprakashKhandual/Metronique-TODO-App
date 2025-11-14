@@ -10,13 +10,6 @@ import {
   Loader2,
   AlertCircle,
 } from 'lucide-react';
-import {
-  useDropdown,
-  useFetchOptions,
-  useSmartPosition,
-  useKeyboardNavigation,
-} from './Dropdown.context';
-import './Dropdown.asset.css';
 
 /**
  * Professional Dropdown Component - Enterprise Level
@@ -83,11 +76,13 @@ const Dropdown = forwardRef(({
   ...rest
 }, ref) => {
   const dropdownId = useRef(`dropdown-${Math.random().toString(36).substr(2, 9)}`).current;
-  const { setActiveDropdown, registerDropdown } = useDropdown?.() || {};
   
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [fetchedOptions, setFetchedOptions] = useState([]);
   
   const triggerRef = useRef(null);
   const dropdownRef = useRef(null);
@@ -95,12 +90,30 @@ const Dropdown = forwardRef(({
   const optionsContainerRef = useRef(null);
   const containerRef = useRef(null);
 
-  // Fetch options from various sources
-  const { data: fetchedOptions, loading, error } = useFetchOptions(
-    optionsProp,
-    apiUrl,
-    apiConfig
-  );
+  // Fetch options from API if provided
+  useEffect(() => {
+    if (apiUrl) {
+      setLoading(true);
+      setError(null);
+      fetch(apiUrl, {
+        method: apiConfig.method || 'GET',
+        headers: apiConfig.headers || {},
+      })
+        .then((res) => res.json())
+        .then((data) => {
+          const dataPath = apiConfig.dataPath || [];
+          const options = dataPath.length > 0
+            ? dataPath.reduce((obj, key) => obj?.[key], data)
+            : data;
+          setFetchedOptions(Array.isArray(options) ? options : []);
+          setLoading(false);
+        })
+        .catch((err) => {
+          setError(err.message || 'Failed to fetch options');
+          setLoading(false);
+        });
+    }
+  }, [apiUrl, apiConfig]);
 
   // Normalize options to consistent format
   const normalizedOptions = useMemo(() => {
@@ -134,35 +147,19 @@ const Dropdown = forwardRef(({
     return normalizedOptions.find((opt) => opt[valueKey] === value);
   }, [value, normalizedOptions, multiple, valueKey]);
 
-  // Calculate smart position
-  const position = useSmartPosition(triggerRef, dropdownRef, isOpen);
-
-  // Register dropdown in context
-  useEffect(() => {
-    if (registerDropdown) {
-      return registerDropdown(dropdownId, containerRef);
-    }
-  }, [dropdownId, registerDropdown]);
-
   // Handle opening dropdown
   const handleOpen = useCallback(() => {
     if (disabled) return;
     setIsOpen(true);
     setHighlightedIndex(0);
-    if (setActiveDropdown) {
-      setActiveDropdown(dropdownId);
-    }
-  }, [disabled, dropdownId, setActiveDropdown]);
+  }, [disabled]);
 
   // Handle closing dropdown
   const handleClose = useCallback(() => {
     setIsOpen(false);
     setSearchQuery('');
     setHighlightedIndex(-1);
-    if (setActiveDropdown) {
-      setActiveDropdown(null);
-    }
-  }, [setActiveDropdown]);
+  }, []);
 
   // Toggle dropdown
   const handleToggle = useCallback(() => {
@@ -227,16 +224,39 @@ const Dropdown = forwardRef(({
   }, [highlightedIndex]);
 
   // Keyboard navigation
-  useKeyboardNavigation({
-    isOpen,
-    options: filteredOptions,
-    highlightedIndex,
-    setHighlightedIndex,
-    onSelect: handleSelect,
-    onClose: handleClose,
-    searchable,
-    searchInputRef,
-  });
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleKeyDown = (e) => {
+      switch (e.key) {
+        case 'ArrowDown':
+          e.preventDefault();
+          setHighlightedIndex((prev) =>
+            prev < filteredOptions.length - 1 ? prev + 1 : prev
+          );
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : 0));
+          break;
+        case 'Enter':
+          e.preventDefault();
+          if (highlightedIndex >= 0) {
+            handleSelect(filteredOptions[highlightedIndex]);
+          }
+          break;
+        case 'Escape':
+          e.preventDefault();
+          handleClose();
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, highlightedIndex, filteredOptions, handleSelect, handleClose]);
 
   // Expose methods via ref
   useImperativeHandle(ref, () => ({
@@ -262,14 +282,14 @@ const Dropdown = forwardRef(({
       if (selected.length === 0) return placeholder;
       
       return (
-        <div className="dropdown-multi-value">
+        <div className="flex flex-wrap gap-2">
           {selected.slice(0, 2).map((opt) => (
-            <span key={opt[valueKey]} className="dropdown-badge">
+            <span key={opt[valueKey]} className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 rounded">
               {opt[labelKey]}
             </span>
           ))}
           {selected.length > 2 && (
-            <span className="dropdown-badge dropdown-badge--more">
+            <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded">
               +{selected.length - 2}
             </span>
           )}
@@ -284,17 +304,23 @@ const Dropdown = forwardRef(({
     ? Array.isArray(value) && value.length > 0
     : value !== null && value !== undefined && value !== '';
 
+  const sizeClasses = {
+    small: 'px-3 py-1.5 text-sm',
+    medium: 'px-4 py-2 text-sm',
+    large: 'px-4 py-3 text-base',
+  };
+
   return (
     <div
       ref={containerRef}
-      className={`dropdown-wrapper dropdown-wrapper--${size} ${className}`}
+      className={`relative w-full ${className}`}
       {...rest}
     >
       {/* Label */}
       {label && (
-        <label className="dropdown-label">
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
           {label}
-          {required && <span className="dropdown-required">*</span>}
+          {required && <span className="text-red-500 dark:text-red-400 ml-1">*</span>}
         </label>
       )}
 
@@ -302,11 +328,16 @@ const Dropdown = forwardRef(({
       <div
         ref={triggerRef}
         className={`
-          dropdown-trigger
-          dropdown-trigger--${size}
-          ${isOpen ? 'dropdown-trigger--open' : ''}
-          ${disabled ? 'dropdown-trigger--disabled' : ''}
-          ${hasValue ? 'dropdown-trigger--has-value' : ''}
+          flex items-center justify-between w-full
+          ${sizeClasses[size]}
+          bg-white dark:bg-gray-900
+          border border-gray-300 dark:border-gray-700
+          rounded-lg
+          cursor-pointer
+          transition-all duration-200
+          ${isOpen ? 'border-blue-500 dark:border-blue-400 ring-2 ring-blue-100 dark:ring-blue-900' : 'hover:border-gray-400 dark:hover:border-gray-600'}
+          ${disabled ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 cursor-not-allowed opacity-60 text-gray-400 dark:text-gray-600' : 'text-gray-900 dark:text-gray-100'}
+          ${hasValue ? '' : 'text-gray-500 dark:text-gray-400'}
           ${triggerClassName}
         `}
         onClick={handleToggle}
@@ -318,17 +349,19 @@ const Dropdown = forwardRef(({
       >
         {customTrigger || (
           <>
-            {startIcon && <div className="dropdown-start-icon">{startIcon}</div>}
-            
-            <div className="dropdown-value">
-              {renderDisplayValue()}
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              {startIcon && <div className="flex-shrink-0 text-gray-600 dark:text-gray-400">{startIcon}</div>}
+              
+              <div className="flex-1 min-w-0 overflow-hidden">
+                {renderDisplayValue()}
+              </div>
             </div>
 
-            <div className="dropdown-actions">
+            <div className="flex items-center gap-2 flex-shrink-0 ml-2">
               {clearable && hasValue && !disabled && (
                 <motion.button
                   type="button"
-                  className="dropdown-clear-btn"
+                  className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded transition-colors duration-200"
                   onClick={handleClear}
                   initial={{ opacity: 0, scale: 0.8 }}
                   animate={{ opacity: 1, scale: 1 }}
@@ -336,12 +369,12 @@ const Dropdown = forwardRef(({
                   tabIndex={-1}
                   aria-label="Clear selection"
                 >
-                  <X size={16} />
+                  <X size={16} className="text-gray-500 dark:text-gray-400" />
                 </motion.button>
               )}
               
               <motion.div
-                className="dropdown-icon"
+                className="flex items-center justify-center text-gray-600 dark:text-gray-400"
                 animate={{ rotate: isOpen ? 180 : 0 }}
                 transition={{ duration: 0.2 }}
               >
@@ -357,31 +390,26 @@ const Dropdown = forwardRef(({
         {isOpen && (
           <motion.div
             ref={dropdownRef}
-            className={`dropdown-list ${listClassName}`}
+            className={`absolute top-full left-0 right-0 mt-2 bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-lg shadow-lg overflow-hidden z-50 ${listClassName}`}
             style={{
-              position: 'absolute',
-              top: position.top,
-              left: position.left,
-              width: position.width,
-              maxHeight,
-              zIndex: 9999,
+              maxHeight: `${maxHeight}px`,
             }}
-            initial={{ opacity: 0, y: position.placement.includes('top') ? 10 : -10, scale: 0.95 }}
+            initial={{ opacity: 0, y: -10, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: position.placement.includes('top') ? 10 : -10, scale: 0.95 }}
+            exit={{ opacity: 0, y: -10, scale: 0.95 }}
             transition={{ duration: 0.15, ease: 'easeOut' }}
           >
             {/* Search Input */}
             {searchable && (
-              <div className={`dropdown-search ${searchClassName}`}>
-                <Search size={16} className="dropdown-search-icon" />
+              <div className={`flex items-center gap-2 px-4 py-3 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 sticky top-0 z-10 ${searchClassName}`}>
+                <Search size={16} className="text-gray-400 dark:text-gray-600 flex-shrink-0" />
                 <input
                   ref={searchInputRef}
                   type="text"
                   value={searchQuery}
                   onChange={handleSearch}
                   placeholder={searchPlaceholder}
-                  className="dropdown-search-input"
+                  className="flex-1 bg-transparent text-sm text-gray-900 dark:text-gray-100 placeholder-gray-500 dark:placeholder-gray-400 outline-none"
                   onClick={(e) => e.stopPropagation()}
                 />
               </div>
@@ -390,29 +418,30 @@ const Dropdown = forwardRef(({
             {/* Options Container */}
             <div
               ref={optionsContainerRef}
-              className="dropdown-options"
+              className="overflow-y-auto"
+              style={{ maxHeight: `${maxHeight - (searchable ? 60 : 0)}px` }}
               role="listbox"
               aria-multiselectable={multiple}
             >
               {/* Loading State */}
               {loading && (
-                <div className="dropdown-state dropdown-state--loading">
-                  <Loader2 size={20} className="dropdown-loader" />
-                  <span>{loadingMessage}</span>
+                <div className="flex flex-col items-center justify-center py-8 text-gray-500 dark:text-gray-400">
+                  <Loader2 size={20} className="animate-spin mb-2" />
+                  <span className="text-sm">{loadingMessage}</span>
                 </div>
               )}
 
               {/* Error State */}
               {error && (
-                <div className="dropdown-state dropdown-state--error">
-                  <AlertCircle size={20} />
-                  <span>{error}</span>
+                <div className="flex flex-col items-center justify-center py-8 text-red-500 dark:text-red-400">
+                  <AlertCircle size={20} className="mb-2" />
+                  <span className="text-sm">{error}</span>
                 </div>
               )}
 
               {/* Empty State */}
               {!loading && !error && filteredOptions.length === 0 && (
-                <div className="dropdown-state dropdown-state--empty">
+                <div className="py-8 text-center text-gray-500 dark:text-gray-400 text-sm">
                   {emptyMessage}
                 </div>
               )}
@@ -426,9 +455,9 @@ const Dropdown = forwardRef(({
                   <motion.div
                     key={option[valueKey]}
                     className={`
-                      dropdown-option
-                      ${isSelected ? 'dropdown-option--selected' : ''}
-                      ${isHighlighted ? 'dropdown-option--highlighted' : ''}
+                      flex items-center gap-3 px-4 py-3 cursor-pointer transition-all duration-150 border-l-4 border-transparent
+                      ${isSelected ? 'bg-blue-50 dark:bg-blue-900 border-l-blue-500 dark:border-l-blue-400' : isHighlighted ? 'bg-gray-100 dark:bg-gray-800' : 'hover:bg-gray-50 dark:hover:bg-gray-800'}
+                      ${isSelected ? 'text-blue-900 dark:text-blue-100' : 'text-gray-900 dark:text-gray-100'}
                       ${optionClassName}
                     `}
                     onClick={() => handleSelect(option)}
@@ -439,21 +468,21 @@ const Dropdown = forwardRef(({
                     transition={{ delay: index * 0.02 }}
                   >
                     {multiple && (
-                      <div className={`dropdown-checkbox ${isSelected ? 'dropdown-checkbox--checked' : ''}`}>
-                        {isSelected && <Check size={14} />}
+                      <div className={`flex items-center justify-center w-5 h-5 border-2 rounded transition-all duration-150 flex-shrink-0 ${isSelected ? 'bg-blue-500 dark:bg-blue-600 border-blue-500 dark:border-blue-600' : 'border-gray-300 dark:border-gray-600'}`}>
+                        {isSelected && <Check size={14} className="text-white" />}
                       </div>
                     )}
 
                     {renderOption ? (
                       renderOption(option, isSelected, isHighlighted)
                     ) : (
-                      <span className="dropdown-option-label">
+                      <span className="flex-1 text-sm">
                         {option[labelKey]}
                       </span>
                     )}
 
                     {!multiple && isSelected && (
-                      <Check size={16} className="dropdown-check-icon" />
+                      <Check size={16} className="text-blue-500 dark:text-blue-400 flex-shrink-0" />
                     )}
                   </motion.div>
                 );

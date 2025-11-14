@@ -11,12 +11,14 @@ import {
   AlertCircle, Bug, Play, Link2, Brain, Calendar, ListTodo, Sparkles,
   Zap as Lightning, BookOpen, Cog, Repeat2, GitBranch, RotateCcw, Lightbulb
 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 
 export default function Homepage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { scrollYProgress } = useScroll();
   const opacity = useTransform(scrollYProgress, [0, 0.2], [1, 0]);
   const scale = useTransform(scrollYProgress, [0, 0.2], [1, 0.95]);
+  const router = useRouter();
 
   return (
     <div className="min-h-screen bg-white text-black overflow-hidden">
@@ -79,7 +81,7 @@ export default function Homepage() {
               <a href="#capabilities" className="hover:text-gray-600 transition">Capabilities</a>
               <a href="#integrations" className="hover:text-gray-600 transition">Integrations</a>
               <a href="#help" className="hover:text-gray-600 transition">Help</a>
-              <button className="px-4 py-2 hover:bg-gray-100 rounded-lg transition">
+              <button className="px-4 py-2 hover:bg-gray-100 rounded-lg transition" onClick={() => router.push('/app')}>
                 Sign In
               </button>
               <button className="px-4 py-2 bg-black text-white rounded-lg hover:bg-gray-800 transition">

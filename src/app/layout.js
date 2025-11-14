@@ -1,6 +1,7 @@
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
+
 import { AlertProvider } from "./scripts/Alert.context";
 import { AlertContainer } from "./components/container/Alert.container";
 import { ConfirmProvider } from "./scripts/Confirm.context";
